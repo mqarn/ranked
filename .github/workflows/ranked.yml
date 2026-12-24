@@ -1,0 +1,56 @@
+name: Ranked Shorts
+on:
+  schedule:
+    - cron: '0 12 * * *'
+    - cron: '0 13 * * *'
+    - cron: '0 18 * * *'
+    - cron: '0 19 * * *'
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: 'Upload to YouTube'
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency: ranked
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pick the right schedule for US Eastern time
+        id: gate
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then echo "go=true" >> $GITHUB_OUTPUT; exit 0; fi
+          if [ "$(TZ=America/New_York date +%z)" = "-0400" ]; then ok="12 18"; else ok="13 19"; fi
+          h=$(echo "${{ github.event.schedule }}" | cut -d' ' -f2)
+          case " $ok " in *" $h "*) echo "go=true" >> $GITHUB_OUTPUT;; esac
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.go
+      - uses: actions/setup-python@v5
+        if: steps.gate.outputs.go
+        with:
+          python-version: '3.12'
+      - name: Make video
+        if: steps.gate.outputs.go
+        env:
+          UPLOAD: ${{ github.event_name == 'schedule' || inputs.upload }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-noto-color-emoji
+          pip install -q pillow numpy requests google-api-python-client google-auth
+          python main.py
+      - uses: actions/upload-artifact@v4
+        if: steps.gate.outputs.go
+        with:
+          name: video
+          path: video.mp4
+      - name: Save history
+        if: steps.gate.outputs.go
+        run: |
+          [ -f history.json ] || exit 0
+          git config user.name bot && git config user.email bot@users.noreply.github.com
+          git add history.json
+          git diff --cached --quiet || (git commit -m history && git pull --rebase && git push)
