@@ -3,5 +3,10 @@
   "key": "whatif|IN|NO",
   "type": "whatif",
   "date": "2026-12-24"
+ },
+ {
+  "key": "battle|LI|UA",
+  "type": "battle",
+  "date": "2026-12-24"
  }
 ]
