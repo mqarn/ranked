@@ -2,7 +2,7 @@ import os, io, json, math, random, wave, subprocess, datetime, itertools, glob
 import numpy as np, requests
 from PIL import Image, ImageDraw, ImageFont
 
-W, H, FPS, SEC, SR = 1080, 1920, 30, 7, 44100
+W, H, FPS, SEC, SR = 1080, 1920, 30, 6, 44100
 INK, BG, RAY, GOLD = '#22223B', '#FFF8EC', '#FFF0D6', '#FFD43B'
 C = ['#FF5A5F', '#FF8A3D', '#FFB000', '#12B886', '#228BE6', '#7950F2']
 YEAR = datetime.date.today().year
@@ -37,6 +37,12 @@ STATES = {
 ABBR = {'Alaska':'ak','Texas':'tx','California':'ca','Montana':'mt','New Mexico':'nm','Arizona':'az','Nevada':'nv','Colorado':'co',
         'Oregon':'or','Wyoming':'wy','Florida':'fl','New York':'ny','Pennsylvania':'pa','Illinois':'il','Ohio':'oh','Georgia':'ga',
         'North Carolina':'nc','Michigan':'mi'}
+SPORTS = {  # verified up to July 2026
+    'wc':   ('World Cup Winners', 'titles', 'FIFA', [('br','Brazil',5),('de','Germany',4),('it','Italy',4),('ar','Argentina',3),('es','Spain',2)]),
+    'euro': ('Euro Champions', 'titles', 'UEFA', [('es','Spain',4),('de','Germany',3),('it','Italy',2),('fr','France',2),('pt','Portugal',1)]),
+    'copa': ('Copa America Kings', 'titles', 'CONMEBOL', [('ar','Argentina',16),('uy','Uruguay',15),('br','Brazil',9),('pe','Peru',2),('py','Paraguay',2)]),
+}
+THEME = {'mil':'war','army':'war','gdp':'money','rich':'money','pop':'city','net':'city','area':'nature','life':'nature','tour':'nature'}
 FACTS = [  # add only facts you have verified
     ('Cleopatra', 'lived closer in time to the Moon landing than to the building of the Great Pyramid'),
     ('Oxford University', 'was already teaching before the Aztec capital Tenochtitlan was founded'),
@@ -53,6 +59,7 @@ FACTS = [  # add only facts you have verified
 def topics():
     t = [('rank', g, i) for g in GROUPS for i in IND]
     t += [('states', k) for k in STATES]
+    t += [('sport', k) for k in SPORTS]
     t += [('fact', n) for n in range(len(FACTS))]
     duels = {tuple(sorted(p)) for g in ('Arab','Western','Asian','European') for p in itertools.combinations(GROUPS[g], 2)}
     duels |= {('CN','US'),('RU','US'),('CN','IN'),('SA','TR')}
@@ -73,18 +80,23 @@ def build(t):
     kind = t[0]
     if kind == 'fact':
         who, text = FACTS[t[1]]
-        return dict(kind='fact', title=who, text=text, mood='mystery', yt=f'Wait… {who}?! 🤯', src='')
+        code = {'Cleopatra':'eg','Oxford University':'gb','Australia':'au','Maine':'us-me','Nintendo':'jp','Alaska':'us-ak','Russia':'ru','Saudi Arabia':'sa'}.get(who)
+        return dict(kind='fact', title=who, text=text, mood='calm', flags=[code] if code else [], yt=f'Wait… {who}?! 🤯', src='')
+    if kind == 'sport':
+        title, unit, src, rows = SPORTS[t[1]]
+        return dict(kind='bars', title=title, unit=unit, src=src, mood='sport', theme='sport', rows=rows,
+                    yt=f'{title}: is YOUR team here? ⚽')
     if kind == 'whatif':
         pair = [t[1], t[2]]
         rich = {r[0]: r for r in fetch(pair, 'rich')}; pop = fetch([t[1]], 'pop'); gdp = fetch([t[1]], 'gdp')
         if len(rich) < 2 or not pop or not gdp: return None
         a, b = rich[t[1]], rich[t[2]]
-        return dict(kind='fact', head='WHAT IF?', title=f'{a[1]} had {b[1]}’s income?', mood='mystery',
+        return dict(kind='fact', head='WHAT IF?', theme='money', flags=pair, title=f'{a[1]} had {b[1]}’s income?', mood='calm',
                     text=f'With the same GDP per person, its economy would be about {fmt(pop[0][2]*b[2], "$")} instead of {fmt(gdp[0][2], "$")}',
-                    src=f'World Bank {min(a[3], b[3])}–{max(a[3], b[3])}, simple estimate', yt=f'What if {a[1]} was as rich as {b[1]}? 🤯')
+                    src=f'World Bank {"–".join(map(str, sorted({a[3], b[3]})))}, simple estimate', yt=f'What if {a[1]} was as rich as {b[1]}? 🤯')
     if kind == 'states':
         title, unit, src, rows = STATES[t[1]]
-        return dict(kind=random.choice(['table','bars']), title=title, unit=unit, src=src, mood='hype',
+        return dict(kind=random.choice(['table','bars']), title=title, unit=unit, src=src, mood='calm', theme='city',
                     rows=[('us-' + ABBR[n], n, v) for n, v in rows], yt=f'{title}: is YOUR state here? 👀')
     if kind == 'battle':
         pair, rounds, years, names = [t[1], t[2]], [], set(), {}
@@ -99,8 +111,8 @@ def build(t):
         if len(rounds) < 3: return None
         rounds = rounds[:len(rounds) - (len(rounds) % 2 == 0)]   # odd number: no ties
         a, b = names[pair[0]], names[pair[1]]
-        return dict(kind='battle', title=f'{a} vs {b}', codes=pair, names=[a, b], rounds=rounds, mood='war',
-                    src=f'World Bank {min(years)}–{max(years)}', yt=f'{a} vs {b}: {len(rounds)} rounds, 1 winner 🔥')
+        return dict(kind='battle', title=f'{a} vs {b}', theme='war', codes=pair, names=[a, b], rounds=rounds, mood='war',
+                    src=f'World Bank {"–".join(map(str, sorted({min(years), max(years)})))}', yt=f'{a} vs {b}: {len(rounds)} rounds, 1 winner 🔥')
     codes, ind = GROUPS[t[1]], t[2]
     rows = fetch(codes, ind)
     if len(rows) < 5: return None
@@ -109,7 +121,7 @@ def build(t):
     src = f'World Bank {years[0]}' + (f'–{years[-1]}' if len(years) > 1 else '')
     _, title, unit, mood = IND[ind]
     title = f'{title}: {t[1]}'
-    return dict(kind=random.choice(['table','bars']), title=title, unit=unit, mood=mood, src=src,
+    return dict(kind=random.choice(['table','bars']), theme=THEME[t[2]], title=title, unit=unit, mood='war' if mood == 'war' else 'calm', src=src,
                 rows=[r[:3] for r in rows], yt=f'{title} 🔥 Where is your country?')
 
 # ---------- drawing ----------
@@ -140,6 +152,7 @@ def fmt(v, unit):
 FLAGS = {}
 def emoji_flag(code):
     if len(code) != 2: return None
+    code = code.upper()
     try:
         font = ImageFont.truetype('/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf', 109)
         im = Image.new('RGBA', (160, 140))
@@ -165,13 +178,62 @@ def paste_flag(im, d, code, cx, cy, w, h):
     im.paste(f, (x, y), f)
     return True
 
-def background(t):
-    im = Image.new('RGB', (W, H), BG); d = ImageDraw.Draw(im)
-    for a in range(0, 360, 20):
-        d.polygon([(W/2,H/2)] + [(W/2+2000*math.cos(math.radians(b+t*8)), H/2+2000*math.sin(math.radians(b+t*8))) for b in (a, a+10)], fill=RAY)
+def gradient(top, bottom):
+    m = Image.linear_gradient('L').resize((W, H))
+    return Image.composite(Image.new('RGB', (W, H), bottom), Image.new('RGB', (W, H), top), m)
+
+BASE = {}
+def scene(theme):
+    if theme in BASE: return BASE[theme].copy()
+    top, bot = {'sport':('#CFEAFF','#EAF7E4'), 'money':('#FFF4D6','#DDF2DA'), 'war':('#FFE3BF','#D99A8B'),
+                'city':('#DCEBFF','#FFF0E4'), 'nature':('#CFE3FA','#FFE9DA')}[theme]
+    im = gradient(top, bot); d = ImageDraw.Draw(im); r = random.Random(theme)
+    if theme == 'sport':
+        for i in range(7): d.rectangle([0, 1250+i*100, W, 1350+i*100], fill=['#8FD07F','#7CC56C'][i%2])
+        d.ellipse([240, 1500, 840, 1800], outline='white', width=10); d.line([0, 1650, W, 1650], fill='white', width=10)
+        for _ in range(900):
+            x, y = r.randrange(W), r.randrange(1120, 1250); d.ellipse([x, y, x+14, y+14], fill=r.choice(C))
+        for x in (60, 1020):
+            d.line([x, 200, x, 1150], fill='#7A8AA8', width=12); d.rounded_rectangle([x-55, 150, x+55, 230], 12, fill='#FFFBE0', outline='#7A8AA8', width=6)
+    elif theme == 'money':
+        for i in range(12):
+            h = 60+i*38; d.rounded_rectangle([20+i*90, 1900-h, 85+i*90, 1920], 14, fill='#B9E3B0')
+        d.line([(20+i*90+32, 1780-i*40-r.randrange(50)) for i in range(12)], fill='#4DAE6A', width=14, joint='curve')
+    elif theme == 'war':
+        d.ellipse([340, 1350, 740, 1750], fill='#FFC27A')
+        for base, col, h in ((1750, '#A9788A', 300), (1920, '#6F5470', 260)):
+            d.polygon([(0, H)] + [(x, base-r.randrange(h)) for x in range(0, W+1, 135)] + [(W, H)], fill=col)
+    elif theme == 'city':
+        for x in range(0, W, 120):
+            h = r.randrange(220, 620); d.rectangle([x+8, H-h, x+112, H], fill=r.choice(['#B7C6F2','#C9B8F0','#A9D3EC']))
+            for y in range(H-h+30, H-20, 55):
+                for dx in (30, 72): d.rectangle([x+dx, y, x+dx+18, y+25], fill='#FFF2B8')
+    else:
+        for base, col in ((1620, '#E8F0FB'), (1780, '#FFFFFF')):
+            d.polygon([(0, H)] + [(x, base+int(70*math.sin(x/170+base))) for x in range(0, W+1, 40)] + [(W, H)], fill=col)
+    BASE[theme] = im
+    return im.copy()
+
+def background(theme, t):
+    im = scene(theme); d = ImageDraw.Draw(im); r = random.Random(7)
+    if theme in ('nature', 'city'):      # gentle snow
+        for _ in range(90):
+            x, y, z = r.randrange(W), r.randrange(H), r.randrange(3, 10)
+            x += 25*math.sin(t+y); y = (y+t*(30+z*12)) % H; d.ellipse([x, y, x+z, y+z], fill='white')
+    elif theme == 'money':              # floating coins
+        for _ in range(14):
+            x, y, z = r.choice([r.randrange(0, 140), r.randrange(940, 1040)]), r.randrange(H), r.randrange(30, 55)
+            y = (y-t*80) % H; d.ellipse([x-z, y-z, x+z, y+z], fill=GOLD, outline='#C99700', width=6)
+            d.text((x, y), '$', font=F(z*1.3), fill='#8A6500', anchor='mm')
+    elif theme == 'war':                # radar pulse
+        for k in range(4):
+            q = (t*.35+k/4) % 1; z = int(100+900*q); d.ellipse([540-z, 700-z, 540+z, 700+z], outline='#F2B597', width=5)
+    else:                               # stadium confetti
+        for _ in range(60):
+            x, y = r.randrange(W), (r.randrange(H)+t*140) % H; d.rectangle([x, y, x+12, y+20], fill=r.choice(C))
     f = F(120); x = W/2 - d.textlength('RANKED', font=f)/2
-    for i, (ch, col) in enumerate(zip('RANKED', C)):   # brand: rising letters
-        y = 215 - i*9 + math.sin(t*6+i)*4
+    for i, (ch, col) in enumerate(zip('RANKED', C)):
+        y = 215 - i*9 + math.sin(t*4+i)*3
         d.text((x+7, y+7), ch, font=f, fill=INK, anchor='ls')
         d.text((x, y), ch, font=f, fill=col, anchor='ls', stroke_width=3, stroke_fill=INK)
         x += d.textlength(ch, font=f) + 7
@@ -185,101 +247,107 @@ def box(d, xy, fill, r=28):
 def ease(x): x = min(max(x,0),1); return 1-(1-x)**3
 
 def frame(p, t):
-    im, d = background(t)
-    kind = p['kind']
+    im, d = background(p.get('theme', 'nature'), t)
+    kind = p['kind']; hide = t < SEC-2.2
     if kind == 'fact':
-        box(d, (70, 420, 1010, 1420), 'white', 50)
-        txt(d, W/2, 520, p.get('head', 'DID YOU KNOW?'), 80, C[0])
-        txt(d, W/2, 670, p['title'], 120, width=840)
+        box(d, (70, 330, 1010, 1360), 'white', 50)
+        txt(d, W/2, 420, p.get('head', 'DID YOU KNOW?'), 80, C[0])
+        y = 520
+        if p.get('flags'):
+            for i, c in enumerate(p['flags']): paste_flag(im, d, c, 540 if len(p['flags']) == 1 else 330+i*420, 580, 300, 180)
+            y = 730
+        txt(d, W/2, y, p['title'], 92, width=860)
         lines, line = [], ''
         for w in p['text'].split():
-            if d.textlength(line+' '+w, font=F(76)) > 800: lines.append(line); line = w
+            if d.textlength(line+' '+w, font=F(68)) > 800: lines.append(line); line = w
             else: line = (line+' '+w).strip()
         lines.append(line)
-        shown = int(len(lines)*ease((t-.3)/2.5) + .999)
-        for i, l in enumerate(lines[:shown]): txt(d, W/2, 850+i*110, l, 76, width=840)
-        foot = 'WHAT DO YOU THINK?' if p.get('head') else 'DID YOU KNOW THIS?'
+        for i, l in enumerate(lines[:int(len(lines)*ease((t-.2)/2) + .999)]): txt(d, W/2, y+140+i*96, l, 68, width=840)
+        foot = 'WHAT DO YOU THINK?'
     elif kind == 'battle':
-        a, b = p['names']; n = len(p['rounds']); score = [0, 0]
+        n = len(p['rounds']); score = [0, 0]
         for i, cx in enumerate((285, 795)):
-            box(d, (cx-235, 275, cx+235, 625), [C[4], C[0]][i], 40)
-            paste_flag(im, d, p['codes'][i], cx, 385, 300, 170)
-            txt(d, cx, 525, p['names'][i].upper(), 76, 'white', 440, stroke=3)
-        d.ellipse([465,380,615,530], fill=GOLD, outline=INK, width=8); txt(d, 540, 455, 'VS', 82)
+            box(d, (cx-235, 265, cx+235, 540), [C[4], C[0]][i], 40)
+            paste_flag(im, d, p['codes'][i], cx, 355, 280, 140)
+            txt(d, cx, 480, p['names'][i].upper(), 72, 'white', 440, stroke=3)
+        d.ellipse([470, 335, 610, 475], fill=GOLD, outline=INK, width=8); txt(d, 540, 405, 'VS', 76)
         for k, (label, va, vb, win) in enumerate(p['rounds']):
-            y = 660 + k*165; start = .4 + k*(4.3/n)
-            box(d, (50, y, 1030, y+145), 'white', 26)
-            txt(d, 540, y+32, label, 46, C[5], 600)
-            done = t >= start
+            y = 570 + k*140; done = t >= .3 + k*(3.5/n)
+            box(d, (50, y, 1030, y+122), 'white', 26); txt(d, 540, y+28, label, 42, C[5], 600)
             if done: score[win] += 1
             for i, (cx, v) in enumerate(((285, va), (795, vb))):
-                if done and i == win: d.rounded_rectangle([cx-215, y+62, cx+215, y+134], 30, fill=GOLD, outline=INK, width=4)
-                txt(d, cx, y+98, v if done else '?', 58, width=400)
-        hide = t < SEC-1.8
-        box(d, (290, 1500, 790, 1620), INK, 40)
-        txt(d, 540, 1560, f'{score[0]}  -  {score[1]}', 84, 'white')
+                if done and i == win: d.rounded_rectangle([cx-215, y+52, cx+215, y+114], 28, fill=GOLD, outline=INK, width=4)
+                txt(d, cx, y+82, v if done else '?', 52, width=400)
+        box(d, (320, 1285, 760, 1390), INK, 40); txt(d, 540, 1337, f'{score[0]}  -  {score[1]}', 76, 'white')
         if not hide:
             w = 0 if score[0] > score[1] else 1
-            txt(d, 165, 1560, 'WIN!' if w == 0 else '', 70, C[4]); txt(d, 915, 1560, 'WIN!' if w else '', 70, C[0])
+            txt(d, [180, 900][w], 1337, 'WIN!', 70, [C[4], C[0]][w], stroke=4)
         foot = 'WHO WINS?' if hide else 'FAIR? COMMENT!'
     else:
-        box(d, (50, 280, 1030, 440), INK); txt(d, W/2, 360, p['title'].upper(), 88, 'white', 920)
+        box(d, (50, 265, 1030, 420), INK); txt(d, W/2, 342, p['title'].upper(), 84, 'white', 920)
         rows = p['rows']; top = max(r[2] for r in rows)
-        hide = t < SEC-2.5          # suspense: #1 is revealed late
-        gap = min(125, 1150//len(rows)); has = any(r[0] for r in rows)
-        for i, (code, name, v) in enumerate(rows):
-            y = 490 + i*gap
-            a = ease((t - (len(rows)-1-i)*.22)/.4)   # rows enter from last to first
-            if a <= 0: continue
-            x = int((1-a)*1100); secret = hide and i == 0
-            if p['kind'] == 'table': box(d, (60+x, y, 1020+x, y+gap-20), GOLD if i == 0 else 'white', 22)
-            else: box(d, (60+x, y, 60+x+int(580+180*(v/top)), y+gap-20), GOLD if i == 0 else C[i % 6], 22)
-            cy = y + (gap-20)/2
-            txt(d, 120+x, cy, str(i+1), 58)
-            nx = 180+x
-            if has:
-                if not secret: paste_flag(im, d, code, 230+x, cy, 100, gap-48)
-                nx = 305+x
-            txt(d, nx, cy, '??????' if secret else name, 56, width=360 if has else 430, anchor='lm')
-            val = '???' if secret else fmt(v, p['unit'])
-            if p['kind'] == 'table': txt(d, 990+x, cy, val, 52, width=260, anchor='rm')
-            else: txt(d, 1010+x, cy, val, 44, width=170, anchor='rm')
+        show = lambda v: f'{v} title' + ('' if v == 1 else 's') if p['unit'] == 'titles' else fmt(v, p['unit'])
+        if kind == 'bars':               # columns with flags
+            for i, (code, name, v) in enumerate(rows[:5]):
+                cx = 156 + i*192; h = int((90+430*v/top)*ease((t-(4-i)*.2)/.6)); y = 1160-h
+                secret = hide and i == 0
+                box(d, (cx-80, y, cx+80, 1160), GOLD if i == 0 else C[(i+2) % 6], 20)
+                txt(d, cx, y+45, str(i+1), 56)
+                if not secret: paste_flag(im, d, code, cx, y-60, 150, 90)
+                txt(d, cx, y-140, '???' if secret else show(v), 48, width=180)
+                box(d, (cx-88, 1180, cx+88, 1255), 'white', 18); txt(d, cx, 1217, '?????' if secret else name, 40, width=160)
+        else:
+            gap = min(100, 880//len(rows)); has = any(r[0] for r in rows)
+            for i, (code, name, v) in enumerate(rows):
+                y = 450 + i*gap; a = ease((t-(len(rows)-1-i)*.18)/.4)
+                if a <= 0: continue
+                x = int((1-a)*1100); secret = hide and i == 0; cy = y+(gap-18)/2
+                box(d, (60+x, y, 1020+x, y+gap-18), GOLD if i == 0 else 'white', 20)
+                txt(d, 118+x, cy, str(i+1), 52); nx = 180+x
+                if has:
+                    if not secret: paste_flag(im, d, code, 228+x, cy, 96, gap-40)
+                    nx = 300+x
+                txt(d, nx, cy, '??????' if secret else name, 50, width=370, anchor='lm')
+                txt(d, 990+x, cy, '???' if secret else show(v), 46, width=250, anchor='rm')
+        # one line that explains the ranking
+        a, b = rows[0], rows[1]
+        note = 'WHO TAKES FIRST PLACE?' if hide else (f'{a[1]} leads {b[1]} by {show(a[2]-b[2])}' if a[2] != b[2] else f'{a[1]} and {b[1]} are tied')
+        box(d, (60, 1315, 1020, 1400), 'white', 30); txt(d, W/2, 1357, note, 50, width=900)
         foot = 'WHO IS #1?' if hide else 'AGREE? COMMENT!'
-    pulse = 1 + .04*math.sin(t*9)
-    box(d, (int(540-380*pulse), 1660, int(540+380*pulse), 1765), C[5], 50); txt(d, W/2, 1710, foot, 62, 'white', 700)
-    if p['src']: txt(d, W/2, 1810, 'Source: ' + p['src'], 34)
+    box(d, (190, 1430, 890, 1520), C[5], 45); txt(d, W/2, 1475, foot, 56, 'white', 640)
+    if p['src']: txt(d, W/2, 1565, 'Source: ' + p['src'], 34)
     d.rectangle([0, H-18, int(W*t/SEC), H], fill=C[0])
     return im
 
 # ---------- music (generated, or your own files in music/) ----------
 def make_music(mood, path):
-    bpm = random.randint(*{'war':(80,100),'hype':(118,140),'chill':(85,100),'mystery':(70,90)}[mood])
-    n = SR*SEC; out = np.zeros(n); beat = int(SR*60/bpm); rng = np.random.default_rng()
+    n = SR*SEC; out = np.zeros(n); rng = np.random.default_rng(); x = np.arange(n)/SR
     def add(at, sig):
+        at = int(at*SR)
         if at < n: out[at:at+len(sig)] += sig[:n-at]
-    def tone(freq, dur, vol, decay):
-        x = np.arange(int(SR*dur))/SR
-        return vol*np.sin(2*np.pi*freq*x)*np.exp(-x*decay)
-    def noise(dur, vol, decay):
-        x = np.arange(int(SR*dur))/SR
-        return vol*rng.uniform(-1,1,len(x))*np.exp(-x*decay)
-    root = random.choice([110, 123.5, 130.8, 146.8])
-    scale = [0,3,5,7,10,12] if mood in ('war','mystery') else [0,4,7,9,12,16]
-    for k in range(n//(beat//2)+1):
-        at = k*beat//2
-        if mood == 'war':
-            add(at, noise(.12, .18 if k%2 else .3, 30))
-            if k%4 == 0: add(at, tone(55, .7, .8, 5))
-        elif mood == 'hype':
-            if k%2 == 0: add(at, tone(60, .25, .8, 14))
-            add(at, noise(.04, .12, 80))
-            if k%4 == 2: add(at, noise(.15, .3, 25))
-        if mood != 'war' or k%2 == 0:
-            f = root*2*2**(random.choice(scale)/12)
-            add(at, tone(f, .5, .22, 6 if mood != 'mystery' else 3))
-        if k%8 == 0: add(at, tone(root/2, beat*3/SR, .3, 1))
-    fade = np.minimum(1, (n-np.arange(n))/(SR*.5))
-    out = (out*fade/max(1e-9, np.abs(out).max())*.8*32767).astype(np.int16)
+    def soft(k): return np.convolve(rng.uniform(-1, 1, n), np.ones(k)/k, 'same')
+    root = random.choice([98, 110, 123.5, 130.8])
+    if mood == 'war':                    # epic drums + low brass
+        def drum(vol):
+            u = np.arange(int(SR*.6))/SR
+            return vol*np.sin(2*np.pi*(55*u+4*(1-np.exp(-u*20))))*np.exp(-u*6)
+        for bar in (0, 2, 4):
+            for off, v in ((0, 1), (.5, .5), (.75, .5), (1, .9), (1.5, .7)): add(bar+off, drum(v))
+        for h, v in ((1, .16), (1.5, .12), (2, .08), (3, .05)):
+            out += v*np.sin(2*np.pi*root*h*x)*np.minimum(1, x/2)
+    else:                                # calm: wind + warm pad + chimes
+        wind = soft(90); out += wind/np.abs(wind).max()*(.16+.1*np.sin(x*1.3))
+        for h in (1, 1.25, 1.5, 2):
+            out += .07*np.sin(2*np.pi*root*2*h*x)*np.minimum(1, x/1.5)
+        for k in range(5):
+            u = np.arange(int(SR*1.6))/SR
+            add(.3+k*1.1, .12*np.sin(2*np.pi*root*4*random.choice([1, 1.25, 1.5, 2])*u)*np.exp(-u*3)*np.minimum(1, u*60))
+        if mood == 'sport':              # crowd and a light beat
+            crowd = soft(12); out += crowd/np.abs(crowd).max()*.12*np.minimum(1, x/4)
+            u = np.arange(int(SR*.3))/SR
+            for k in range(12): add(k*.5, .45*np.sin(2*np.pi*70*u)*np.exp(-u*14))
+    fade = np.minimum(1, np.minimum(x/.3, (SEC-x)/.6))
+    out = (out*fade/max(1e-9, np.abs(out).max())*.6*32767).astype(np.int16)
     with wave.open(path, 'wb') as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes(out.tobytes())
 
@@ -318,7 +386,7 @@ if __name__ == '__main__':
         oldest = sorted((t for t in topics() if '|'.join(map(str,t)) in latest), key=lambda t: latest['|'.join(map(str,t))])
         pool = oldest[:20]
     last = hist[-1]['type'] if hist else ''
-    want = random.choice([x for x in ('rank','battle','fact','states','whatif') if x != last])
+    want = random.choice([x for x in ('rank','battle','fact','states','whatif','sport') if x != last])
     pool.sort(key=lambda t: t[0] != want)      # never the same type twice in a row
     for t in pool:
         try: p = build(t)
