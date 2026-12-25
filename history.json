@@ -25,5 +25,11 @@
   "type": "whatif",
   "date": "2026-12-25",
   "trend": false
+ },
+ {
+  "key": "price|milk|2026-12",
+  "type": "price",
+  "date": "2026-12-25",
+  "trend": false
  }
 ]
