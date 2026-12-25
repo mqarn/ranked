@@ -13,5 +13,11 @@
   "key": "rank|Asian|area",
   "type": "rank",
   "date": "2026-12-24"
+ },
+ {
+  "key": "battle|AU|GB",
+  "type": "battle",
+  "date": "2026-12-25",
+  "trend": true
  }
 ]
