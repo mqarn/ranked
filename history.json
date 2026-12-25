@@ -19,5 +19,11 @@
   "type": "battle",
   "date": "2026-12-25",
   "trend": true
+ },
+ {
+  "key": "whatif|IN|AU",
+  "type": "whatif",
+  "date": "2026-12-25",
+  "trend": false
  }
 ]
