@@ -1,4 +1,5 @@
-import os, io, json, math, random, wave, subprocess, datetime, itertools, glob
+import os, io, re, json, math, random, wave, subprocess, datetime, itertools, glob
+import xml.etree.ElementTree as ET
 import numpy as np, requests
 from PIL import Image, ImageDraw, ImageFont
 
@@ -17,8 +18,18 @@ GROUPS = {
     'European':('AL AD AT BY BE BA BG HR CY CZ DK EE FI FR DE GR HU IS IE IT LV LI LT LU MT MD MC ME '
                  'NL MK NO PL PT RO RU SM RS SK SI ES SE CH UA GB XK').split(),
 }
+# rankings must use FULL membership; GROUPS above is only for picking duels
+MEMBERS = {
+    'Arab': 'SA AE EG DZ MA IQ QA KW OM JO TN LB BH LY SD MR YE SY SO DJ KM PS'.split(),
+    'Asian': 'AF AM AZ BH BD BT BN KH CN CY GE IN ID IR IQ IL JP JO KZ KW KG LA LB MY MV MN MM NP KP OM PK PH PS QA SA SG KR LK SY TJ TH TL TM AE UZ VN YE'.split(),
+    'Western': 'US CA GB FR DE IT ES AU NZ NL BE AT IE DK SE NO FI IS CH PT GR PL LU'.split(),
+    'European': GROUPS['European'],
+}
+WHERE = {'World':'in the World', 'Arab':'in the Arab World', 'Western':'in the West', 'Asian':'in Asia', 'European':'in Europe'}
 # indicator: (World Bank code, title, unit, mood)
 IND = {
+    'jobless': ('SL.UEM.1524.ZS', 'Highest Youth Unemployment', '%', 'hype'),
+    'inflation': ('FP.CPI.TOTL.ZG', 'Highest Inflation', '%', 'hype'),
     'mil':  ('MS.MIL.XPND.CD', 'Biggest Military Budgets', '$', 'war'),
     'army': ('MS.MIL.TOTL.P1', 'Biggest Armed Forces', '', 'war'),
     'gdp':  ('NY.GDP.MKTP.CD', 'Biggest Economies', '$', 'hype'),
@@ -42,7 +53,7 @@ SPORTS = {  # verified up to July 2026
     'euro': ('Euro Champions', 'titles', 'UEFA', [('es','Spain',4),('de','Germany',3),('it','Italy',2),('fr','France',2),('pt','Portugal',1)]),
     'copa': ('Copa America Kings', 'titles', 'CONMEBOL', [('ar','Argentina',16),('uy','Uruguay',15),('br','Brazil',9),('pe','Peru',2),('py','Paraguay',2)]),
 }
-THEME = {'mil':'war','army':'war','gdp':'money','rich':'money','pop':'city','net':'city','area':'nature','life':'nature','tour':'nature'}
+THEME = {'jobless':'money','inflation':'money','mil':'war','army':'war','gdp':'money','rich':'money','pop':'city','net':'city','area':'nature','life':'nature','tour':'nature'}
 FACTS = [  # add only facts you have verified
     ('Cleopatra', 'lived closer in time to the Moon landing than to the building of the Great Pyramid'),
     ('Oxford University', 'was already teaching before the Aztec capital Tenochtitlan was founded'),
@@ -56,10 +67,53 @@ FACTS = [  # add only facts you have verified
     ('Sharks', 'have been around longer than trees'),
 ]
 
+# US prices from FRED (official EIA / BLS / Freddie Mac series): key -> (series, title, prefix, suffix)
+PRICES = {
+    'gas': ('GASREGW', 'US Gas Price', '$', ' /gal'),
+    'eggs': ('APU0000708111', 'A Dozen Eggs In The US', '$', ''),
+    'milk': ('APU0000709112', 'A Gallon Of Milk In The US', '$', ''),
+    'bread': ('APU0000702111', 'A Pound Of Bread In The US', '$', ''),
+    'coffee': ('APU0000717311', 'A Pound Of Coffee In The US', '$', ''),
+    'mortgage': ('MORTGAGE30US', 'US 30-Year Mortgage Rate', '', '%'),
+}
+
+def fred(series):
+    text = requests.get(f'https://fred.stlouisfed.org/graph/fredgraph.csv?id={series}', timeout=30).text
+    rows = []
+    for line in text.strip().split('\n')[1:]:
+        day, value = line.strip().split(',')[:2]
+        try: rows.append((datetime.date.fromisoformat(day), float(value)))
+        except ValueError: pass
+    return rows
+
+def build_price(name):
+    if name == 'gold':
+        oz = float(requests.get('https://api.gold-api.com/price/XAU', timeout=30).json()['price'])
+        gram = oz / 31.1035
+        cols = [(f'{k}K', gram*k/24, f'${gram*k/24:,.0f}') for k in (14, 18, 24)]
+        return dict(kind='price', title='Gold Price Per Gram', cols=cols, note=f'One ounce today: ${oz:,.0f}', theme='money', mood='calm',
+                    src=f'gold-api.com spot, {datetime.date.today():%b %d, %Y}', yt='How much is gold today? 🥇')
+    series, title, pre, suf = PRICES[name]
+    data = fred(series)
+    day, now = data[-1]
+    if (datetime.date.today() - day).days > 100: return None      # never post stale prices
+    def ago(years):
+        target = day - datetime.timedelta(days=365*years)
+        return min(data, key=lambda r: abs((r[0]-target).days))
+    points = [ago(5), ago(1), (day, now)]
+    cols = [(f'{d:%b %Y}', v, f'{pre}{v:.2f}{suf}') for d, v in points]
+    old = points[0][1]
+    note = (f'{now-old:+.2f} points in 5 years' if suf == '%' else f'{(now/old-1)*100:+.0f}% in 5 years')
+    return dict(kind='price', title=title, cols=cols, note=note, theme='money', mood='calm',
+                src=f'FRED {series}, {day:%b %Y}', yt=f'{title}: then vs now 👀')
+
 def topics():
     t = [('rank', g, i) for g in GROUPS for i in IND]
     t += [('states', k) for k in STATES]
     t += [('sport', k) for k in SPORTS]
+    year, week, _ = datetime.date.today().isocalendar()
+    t += [('price', k, f'{year}-{week}') for k in ('gas', 'gold')]                  # fresh every week
+    t += [('price', k, f'{datetime.date.today():%Y-%m}') for k in PRICES if k != 'gas']
     t += [('fact', n) for n in range(len(FACTS))]
     duels = {tuple(sorted(p)) for g in ('Arab','Western','Asian','European') for p in itertools.combinations(GROUPS[g], 2)}
     duels |= {('CN','US'),('RU','US'),('CN','IN'),('SA','TR')}
@@ -69,8 +123,12 @@ def topics():
     t += [('battle', a, b) for a, b in sorted(duels)]
     return t
 
+def countries():   # every real country (no regional totals)
+    data = requests.get('https://api.worldbank.org/v2/country?format=json&per_page=400', timeout=30).json()[1]
+    return {c['iso2Code'] for c in data if c['region']['value'].strip() != 'Aggregates'}
+
 def fetch(codes, ind):
-    url = f'https://api.worldbank.org/v2/country/{";".join(codes)}/indicator/{IND[ind][0]}?format=json&mrnev=1&per_page=200'
+    url = f'https://api.worldbank.org/v2/country/{";".join(codes) if codes else "all"}/indicator/{IND[ind][0]}?format=json&mrnev=1&per_page=400'
     data = requests.get(url, timeout=30).json()[1] or []
     rows = [(r['country']['id'], NAMES.get(r['country']['id'], r['country']['value']), r['value'], int(r['date']))
             for r in data if r['value'] is not None and int(r['date']) >= YEAR - 7]
@@ -82,6 +140,8 @@ def build(t):
         who, text = FACTS[t[1]]
         code = {'Cleopatra':'eg','Oxford University':'gb','Australia':'au','Maine':'us-me','Nintendo':'jp','Alaska':'us-ak','Russia':'ru','Saudi Arabia':'sa'}.get(who)
         return dict(kind='fact', title=who, text=text, mood='calm', flags=[code] if code else [], yt=f'Wait… {who}?! 🤯', src='')
+    if kind == 'price':
+        return build_price(t[1])
     if kind == 'sport':
         title, unit, src, rows = SPORTS[t[1]]
         return dict(kind='bars', title=title, unit=unit, src=src, mood='sport', theme='sport', rows=rows,
@@ -113,14 +173,17 @@ def build(t):
         a, b = names[pair[0]], names[pair[1]]
         return dict(kind='battle', title=f'{a} vs {b}', theme='war', codes=pair, names=[a, b], rounds=rounds, mood='war',
                     src=f'World Bank {"–".join(map(str, sorted({min(years), max(years)})))}', yt=f'{a} vs {b}: {len(rounds)} rounds, 1 winner 🔥')
-    codes, ind = GROUPS[t[1]], t[2]
-    rows = fetch(codes, ind)
+    ind = t[2]
+    if t[1] == 'World':
+        real = countries(); rows = [r for r in fetch(None, ind) if r[0] in real]
+    else:
+        rows = fetch(MEMBERS[t[1]], ind)
     if len(rows) < 5: return None
     rows = rows[:10]
     years = sorted({r[3] for r in rows})
     src = f'World Bank {years[0]}' + (f'–{years[-1]}' if len(years) > 1 else '')
     _, title, unit, mood = IND[ind]
-    title = f'{title}: {t[1]}'
+    title = f'{title} {WHERE[t[1]]}'
     return dict(kind=random.choice(['table','bars']), theme=THEME[t[2]], title=title, unit=unit, mood='war' if mood == 'war' else 'calm', src=src,
                 rows=[r[:3] for r in rows], yt=f'{title} 🔥 Where is your country?')
 
@@ -283,6 +346,16 @@ def frame(p, t):
             w = 0 if score[0] > score[1] else 1
             txt(d, [180, 900][w], 1337, 'WIN!', 70, [C[4], C[0]][w], stroke=4)
         foot = 'WHO WINS?' if hide else 'FAIR? COMMENT!'
+    elif kind == 'price':
+        box(d, (50, 265, 1030, 420), INK); txt(d, W/2, 342, p['title'].upper(), 84, 'white', 920)
+        top = max(c[1] for c in p['cols'])
+        for i, (label, v, shown) in enumerate(p['cols']):
+            cx = 210 + i*330; y = 1150 - int((120+480*v/top)*ease((t-i*.35)/.7)); secret = hide and i == 2
+            box(d, (cx-125, y, cx+125, 1150), [C[4], C[5], GOLD][i], 24)
+            txt(d, cx, y-55, '???' if secret else shown, 66, width=300)
+            box(d, (cx-135, 1175, cx+135, 1260), 'white', 20); txt(d, cx, 1217, label.upper(), 46, width=250)
+        box(d, (60, 1315, 1020, 1400), 'white', 30); txt(d, W/2, 1357, 'GUESS THE LAST ONE' if hide else p['note'], 50, width=900)
+        foot = 'YOUR GUESS?' if hide else 'IS IT TOO HIGH?'
     else:
         box(d, (50, 265, 1030, 420), INK); txt(d, W/2, 342, p['title'].upper(), 84, 'white', 920)
         rows = p['rows']; top = max(r[2] for r in rows)
@@ -363,17 +436,76 @@ def render(p, out='video.mp4'):
     ff.stdin.close()
     if ff.wait(): raise SystemExit('ffmpeg failed')
 
+NATIVE = {'US':'America','GB':'Britain','SA':'السعودية','AE':'الإمارات','EG':'مصر','QA':'قطر','KW':'الكويت','OM':'عمان','BH':'البحرين',
+    'IQ':'العراق','JO':'الأردن','MA':'المغرب','DZ':'الجزائر','TN':'تونس','LB':'لبنان','LY':'ليبيا','IN':'भारत','JP':'日本','KR':'한국','CN':'中国',
+    'BR':'Brasil','DE':'Deutschland','FR':'LaFrance','IT':'Italia','ES':'España','MX':'México','TR':'Türkiye','PK':'پاکستان','BD':'বাংলাদেশ',
+    'TH':'ประเทศไทย','PH':'Pilipinas','RU':'Россия','PL':'Polska','NL':'Nederland','SE':'Sverige','NO':'Norge','CH':'Schweiz','GR':'Ελλάδα','UA':'Україна'}
+TOPIC_TAGS = {'money':['Economy','Money'], 'war':['Military','Army'], 'sport':['Football','Soccer'],
+              'city':['Geography','Population'], 'nature':['Geography','Travel'], 'mystery':['DidYouKnow','Facts']}
+PRICE_TAGS = ['CostOfLiving','Prices','Inflation','USA','America','Money']
+
+def hashtags(p):
+    names = {}
+    for code, name, *_ in p.get('rows', [])[:5]: names[code] = name
+    for code, name in zip(p.get('codes', []), p.get('names', [])): names[code] = name
+    for code in p.get('flags', []): names.setdefault(code, {'us-me':'Maine','us-ak':'Alaska'}.get(code) or NAMES.get(code.upper()))
+    country = []
+    for code, name in names.items():
+        if name: country.append(name)
+        if code and code.upper() in NATIVE: country.append(NATIVE[code.upper()])
+    topic = TOPIC_TAGS.get(p.get('theme'), ['Facts'])
+    if p.get('head'): topic = ['WhatIf'] + topic
+    if p['kind'] == 'price': topic = (['Gold','GoldPrice','Money','Investing'] if 'Gold' in p['title'] else PRICE_TAGS)
+    clean = [''.join(w.split()).replace('’', '').replace('.', '') for w in ['Shorts'] + country[:9] + topic + ['Viral','Ranking','Ranked']]
+    return list(dict.fromkeys(clean))[:15]
+
 def upload(p):
     from google.oauth2.credentials import Credentials
     from googleapiclient.discovery import build as api
     from googleapiclient.http import MediaFileUpload
     cr = Credentials(None, refresh_token=os.environ['YT_REFRESH_TOKEN'], client_id=os.environ['YT_CLIENT_ID'],
                      client_secret=os.environ['YT_CLIENT_SECRET'], token_uri='https://oauth2.googleapis.com/token')
-    desc = f'{p["title"]}\nSource: {p["src"] or "Ranked facts"}\nWhere do you stand? Comment below.\n#Shorts #Ranked'
-    body = dict(snippet=dict(title=p['yt'][:90]+' #Shorts', description=desc, categoryId='27'),
+    tags = hashtags(p)
+    desc = f'{p["yt"]}\nDid #1 surprise you? Tell us your country in the comments 👇\n\nSource: {p["src"] or "Ranked facts"}\n\n' + ' '.join('#' + t for t in tags)
+    body = dict(snippet=dict(title=p['yt'][:90]+' #Shorts', description=desc, categoryId='27', tags=tags),
                 status=dict(privacyStatus='public', selfDeclaredMadeForKids=False))
     r = api('youtube','v3',credentials=cr).videos().insert(part='snippet,status', body=body, media_body=MediaFileUpload('video.mp4')).execute()
     print('uploaded', r['id'])
+
+# ---------- daily trends (Google Trends RSS) ----------
+# only matches a country we have real data for; never writes claims about the news itself
+ALIASES = {'CN':['china'],'JP':['japan'],'IN':['india'],'BR':['brazil'],'MX':['mexico'],'CA':['canada'],'GB':['england','britain','uk'],
+    'FR':['france'],'DE':['germany'],'IT':['italy'],'ES':['spain'],'AU':['australia'],'KR':['south korea','korea'],'RU':['russia'],
+    'SA':['saudi'],'AE':['uae','dubai'],'EG':['egypt'],'QA':['qatar'],'MA':['morocco'],'NO':['norway'],'SE':['sweden'],'CH':['switzerland'],
+    'NL':['netherlands'],'PL':['poland'],'PT':['portugal'],'GR':['greece'],'UA':['ukraine'],'ID':['indonesia'],'PK':['pakistan'],'PH':['philippines']}
+SENSITIVE = r'\b(dead|dies|died|death|killed?|quake|earthquake|crash|attack|shooting|war|bomb\w*|explosion|missile|hostage|flood\w*|fire|storm|hurricane|disaster|crisis|protest\w*|arrest\w*)\b'
+
+def trend_codes():
+    found = []
+    for geo in ('US','GB','CA','AU'):
+        try: root = ET.fromstring(requests.get(f'https://trends.google.com/trending/rss?geo={geo}', timeout=20).content)
+        except Exception as e: print('trends', geo, e); continue
+        for item in root.iter('item'):
+            title = (item.findtext('title') or '').lower()
+            context = ' '.join((el.text or '') for el in item.iter()).lower()
+            print('trend', geo, title)
+            if re.search(SENSITIVE, context): continue
+            found += [c for c, words in ALIASES.items() if any(re.search(rf'\b{w}\b', title) for w in words)]
+    return list(dict.fromkeys(found))
+
+def trend_video(pool, hist, today):
+    if any(h.get('trend') and h['date'] == str(today) for h in hist): return None   # one a day
+    codes = trend_codes()
+    if not codes: return None
+    duels = [t for t in pool if t[0] == 'battle' and codes[0] in t[1:]]
+    both = [('battle', *sorted(codes[:2]))] if len(codes) > 1 else []   # two countries trending together
+    for t in both + duels[:5]:
+        try: p = build(t)
+        except Exception as e: print('skip', t, e); continue
+        if p:
+            p['yt'] = '🔥 Trending: ' + p['yt']
+            return t, p
+    return None
 
 if __name__ == '__main__':
     hist = json.load(open('history.json')) if os.path.exists('history.json') else []
@@ -386,15 +518,18 @@ if __name__ == '__main__':
         oldest = sorted((t for t in topics() if '|'.join(map(str,t)) in latest), key=lambda t: latest['|'.join(map(str,t))])
         pool = oldest[:20]
     last = hist[-1]['type'] if hist else ''
-    want = random.choice([x for x in ('rank','battle','fact','states','whatif','sport') if x != last])
+    want = random.choice([x for x in ('rank','battle','fact','states','whatif','sport','price') if x != last])
     pool.sort(key=lambda t: t[0] != want)      # never the same type twice in a row
-    for t in pool:
-        try: p = build(t)
-        except Exception as e: print('skip', t, e); continue
-        if p: break
-    else: raise SystemExit('No new topics left: add more content')
+    hot = trend_video(pool, hist, today)
+    if hot: t, p = hot
+    else:
+        for t in pool:
+            try: p = build(t)
+            except Exception as e: print('skip', t, e); continue
+            if p: break
+        else: raise SystemExit('No new topics left: add more content')
     print(p['yt']); render(p)
     if os.getenv('UPLOAD') == 'true':
         upload(p)
-        hist.append(dict(key='|'.join(map(str,t)), type=t[0], date=str(today)))
+        hist.append(dict(key='|'.join(map(str,t)), type=t[0], date=str(today), trend=bool(hot)))
         json.dump(hist, open('history.json','w'), indent=1)
