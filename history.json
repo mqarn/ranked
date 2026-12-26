@@ -31,5 +31,11 @@
   "type": "price",
   "date": "2026-12-25",
   "trend": false
+ },
+ {
+  "key": "fact|5",
+  "type": "fact",
+  "date": "2026-12-26",
+  "trend": false
  }
 ]
