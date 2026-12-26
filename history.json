@@ -37,5 +37,11 @@
   "type": "fact",
   "date": "2026-12-26",
   "trend": false
+ },
+ {
+  "key": "sport|copa",
+  "type": "sport",
+  "date": "2026-12-26",
+  "trend": false
  }
 ]
