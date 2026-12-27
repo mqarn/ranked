@@ -43,5 +43,11 @@
   "type": "sport",
   "date": "2026-12-26",
   "trend": false
+ },
+ {
+  "key": "rank|Western|inflation",
+  "type": "rank",
+  "date": "2026-12-27",
+  "trend": false
  }
 ]
