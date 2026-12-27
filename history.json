@@ -49,5 +49,11 @@
   "type": "rank",
   "date": "2026-12-27",
   "trend": false
+ },
+ {
+  "key": "battle|LT|MT",
+  "type": "battle",
+  "date": "2026-12-27",
+  "trend": false
  }
 ]
