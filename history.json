@@ -61,5 +61,11 @@
   "type": "battle",
   "date": "2026-12-28",
   "trend": true
+ },
+ {
+  "key": "rank|Asian|army",
+  "type": "rank",
+  "date": "2026-12-28",
+  "trend": false
  }
 ]
