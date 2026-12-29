@@ -73,5 +73,11 @@
   "type": "states",
   "date": "2026-12-29",
   "trend": false
+ },
+ {
+  "key": "rank|Arab|area",
+  "type": "rank",
+  "date": "2026-12-29",
+  "trend": false
  }
 ]
