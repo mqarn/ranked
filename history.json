@@ -97,5 +97,11 @@
   "type": "fact",
   "date": "2026-12-31",
   "trend": false
+ },
+ {
+  "key": "battle|FR|SA",
+  "type": "battle",
+  "date": "2026-12-31",
+  "trend": true
  }
 ]
