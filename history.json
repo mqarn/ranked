@@ -103,5 +103,11 @@
   "type": "battle",
   "date": "2026-12-31",
   "trend": true
+ },
+ {
+  "key": "battle|MX|QA",
+  "type": "battle",
+  "date": "2027-01-01",
+  "trend": true
  }
 ]
