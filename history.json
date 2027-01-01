@@ -109,5 +109,11 @@
   "type": "battle",
   "date": "2027-01-01",
   "trend": true
+ },
+ {
+  "key": "price|bread|2027-01",
+  "type": "price",
+  "date": "2027-01-01",
+  "trend": false
  }
 ]
