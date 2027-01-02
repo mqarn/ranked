@@ -115,5 +115,11 @@
   "type": "price",
   "date": "2027-01-01",
   "trend": false
+ },
+ {
+  "key": "battle|BH|QA",
+  "type": "battle",
+  "date": "2027-01-02",
+  "trend": true
  }
 ]
