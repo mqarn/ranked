@@ -121,5 +121,11 @@
   "type": "battle",
   "date": "2027-01-02",
   "trend": true
+ },
+ {
+  "key": "states|states_pop",
+  "type": "states",
+  "date": "2027-01-02",
+  "trend": false
  }
 ]
